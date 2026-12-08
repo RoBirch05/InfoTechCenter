@@ -2,9 +2,11 @@ from datetime import datetime
 import random
 import tkinter as tk
 
+VERSION = "v1.3"
+
 # Initialize main window
 root = tk.Tk()
-root.title("1999 Toyota 4Runner - Fuel Monitor")
+root.title(f"1999 Toyota 4Runner - Fuel Monitor ({VERSION})")
 root.geometry("800x480")
 root.resizable(False, False)
 root.configure(bg="#0E0F12")
@@ -23,15 +25,18 @@ GREEN_OK = "#22C55E"
 AMBER_WARN = "#F59E0B"
 RED_LOW = "#EF4444"
 
-# Fuel state (numeric percentage makes gauge math & color logic easy)
+# Fuel state (numeric values make range, fill-up cost, and gauge math easy)
 fuel_data = {
     "percent": 78,
     "tank_gallons": 21.0,  # Typical 3rd-gen 4Runner capacity ~18.5-21 gal
     "avg_mpg": 16.8,
-    "station_name": "Chevron",
-    "station_dist": 1.2,
-    "station_price": 3.69,
-    "last_updated": "Just now",
+    "stations": [
+        {"name": "Chevron", "dist": 1.2, "price": 3.69},
+        {"name": "Shell", "dist": 2.4, "price": 3.59},
+        {"name": "Costco Fuel", "dist": 4.1, "price": 3.39},
+    ],
+    "station_idx": 0,
+    "last_updated": datetime.now().strftime("%I:%M:%S %p"),
 }
 
 
@@ -43,17 +48,27 @@ def get_fuel_color(pct: int) -> str:
     return GREEN_OK
 
 
-def format_fuel_summary(data: dict) -> dict:
+def compute_fuel_metrics(data: dict) -> dict:
     pct = max(0, min(100, int(data["percent"])))
     gallons_left = (pct / 100.0) * data["tank_gallons"]
+    gallons_needed = max(0.0, data["tank_gallons"] - gallons_left)
     est_range = int(round(gallons_left * data["avg_mpg"]))
+
+    stations = data["stations"]
+    idx = data["station_idx"] % len(stations)
+    station = stations[idx]
+    est_fill_cost = gallons_needed * station["price"]
+
     return {
         "pct": pct,
+        "gallons_left_text": f"{gallons_left:.1f} gal left",
         "range_text": f"{est_range} mi",
         "mpg_text": f"{data['avg_mpg']:.1f} MPG",
-        "station_text": f"{data['station_name']}  •  {data['station_dist']:.1f} mi",
-        "price_text": f"${data['station_price']:.2f} / gal",
+        "station_text": f"{station['name']}  •  {station['dist']:.1f} mi",
+        "price_text": f"${station['price']:.2f} / gal",
+        "fill_cost_text": f"Est. fill: ${est_fill_cost:.2f}",
         "color": get_fuel_color(pct),
+        "updated_text": f"Updated {data['last_updated']}",
     }
 
 
@@ -70,18 +85,18 @@ tk.Frame(root, bg=TOYOTA_RED, height=4).pack(fill="x", side="bottom")
 
 # Main layout container
 container = tk.Frame(root, bg=BG_MAIN)
-container.pack(fill="both", expand=True, padx=28, pady=16)
+container.pack(fill="both", expand=True, padx=26, pady=12)
 
 # --- Header ---
 header_row = tk.Frame(container, bg=BG_MAIN)
-header_row.pack(fill="x", pady=(0, 14))
+header_row.pack(fill="x", pady=(0, 8))
 
 header_left = tk.Frame(header_row, bg=BG_MAIN)
 header_left.pack(side="left", anchor="w")
 
 tk.Label(
     header_left,
-    text="1999 TOYOTA 4RUNNER",
+    text=f"1999 TOYOTA 4RUNNER  •  FUEL {VERSION.upper()}",
     font=("Helvetica", 10, "bold"),
     fg=TOYOTA_RED,
     bg=BG_MAIN,
@@ -90,37 +105,67 @@ tk.Label(
 tk.Label(
     header_left,
     text="FUEL & STATION MONITOR",
-    font=("Helvetica", 22, "bold"),
+    font=("Helvetica", 21, "bold"),
     fg=TEXT_PRIMARY,
     bg=BG_MAIN,
 ).pack(anchor="w")
 
+header_right = tk.Frame(header_row, bg=BG_MAIN)
+header_right.pack(side="right", anchor="center")
+
+updated_label = tk.Label(
+    header_right,
+    text="",
+    font=("Helvetica", 9),
+    fg=TEXT_MUTED,
+    bg=BG_MAIN,
+)
+updated_label.pack(anchor="e", pady=(0, 4))
+
 status_badge = tk.Label(
-    header_row,
+    header_right,
     text="● LIVE SENSORS",
     font=("Helvetica", 10, "bold"),
     fg=GREEN_OK,
     bg=BG_CARD,
     padx=12,
-    pady=6,
+    pady=4,
     highlightbackground=BORDER_SUBTLE,
     highlightthickness=1,
 )
-status_badge.pack(side="right", anchor="center")
+status_badge.pack(anchor="e")
+
+# --- Optional Low-Fuel Alert Banner ---
+alert_banner = tk.Frame(
+    container,
+    bg="#2A1215",
+    padx=14,
+    pady=6,
+    highlightbackground=RED_LOW,
+    highlightthickness=1,
+)
+alert_label = tk.Label(
+    alert_banner,
+    text="",
+    font=("Helvetica", 10, "bold"),
+    fg="#FCA5A5",
+    bg="#2A1215",
+)
+alert_label.pack(anchor="w")
 
 # --- Primary Fuel Gauge Card ---
 gauge_card = tk.Frame(
     container,
     bg=BG_CARD,
-    padx=20,
-    pady=16,
+    padx=18,
+    pady=12,
     highlightbackground=BORDER_SUBTLE,
     highlightthickness=1,
 )
-gauge_card.pack(fill="x", pady=(0, 12))
+gauge_card.pack(fill="x", pady=(0, 10))
 
 gauge_top = tk.Frame(gauge_card, bg=BG_CARD)
-gauge_top.pack(fill="x", pady=(0, 10))
+gauge_top.pack(fill="x", pady=(0, 8))
 
 tk.Label(
     gauge_top,
@@ -130,16 +175,28 @@ tk.Label(
     bg=BG_CARD,
 ).pack(side="left")
 
+gauge_right = tk.Frame(gauge_top, bg=BG_CARD)
+gauge_right.pack(side="right")
+
+gallons_label = tk.Label(
+    gauge_right,
+    text="16.4 gal left",
+    font=("Helvetica", 11, "bold"),
+    fg=TEXT_MUTED,
+    bg=BG_CARD,
+)
+gallons_label.pack(side="left", padx=(0, 12))
+
 fuel_pct_label = tk.Label(
-    gauge_top,
+    gauge_right,
     text="78%",
-    font=("Helvetica", 20, "bold"),
+    font=("Helvetica", 19, "bold"),
     fg=GREEN_OK,
     bg=BG_CARD,
 )
-fuel_pct_label.pack(side="right")
+fuel_pct_label.pack(side="left")
 
-# Canvas progress bar for a clean visual gauge
+# Canvas progress bar with 1/4, 1/2, 3/4 tick marks
 gauge_canvas = tk.Canvas(
     gauge_card,
     height=20,
@@ -156,14 +213,19 @@ def draw_gauge(pct: int, color: str):
     width = gauge_canvas.winfo_width()
     height = gauge_canvas.winfo_height()
     gauge_canvas.delete("all")
+
     fill_w = int((pct / 100.0) * width)
     if fill_w > 0:
         gauge_canvas.create_rectangle(0, 0, fill_w, height, fill=color, outline="")
 
+    for frac in (0.25, 0.5, 0.75):
+        x_tick = int(width * frac)
+        gauge_canvas.create_line(x_tick, 0, x_tick, height, fill="#334155", width=1)
+
 
 # --- Middle Grid: Range, MPG, and Nearest Gas Station ---
 grid_row = tk.Frame(container, bg=BG_MAIN)
-grid_row.pack(fill="x", pady=(0, 14))
+grid_row.pack(fill="x", pady=(0, 10))
 grid_row.columnconfigure(0, weight=1, uniform="cols")
 grid_row.columnconfigure(1, weight=1, uniform="cols")
 grid_row.columnconfigure(2, weight=2, uniform="cols")
@@ -172,8 +234,8 @@ grid_row.columnconfigure(2, weight=2, uniform="cols")
 range_card = tk.Frame(
     grid_row,
     bg=BG_CARD,
-    padx=16,
-    pady=14,
+    padx=14,
+    pady=12,
     highlightbackground=BORDER_SUBTLE,
     highlightthickness=1,
 )
@@ -189,7 +251,7 @@ tk.Label(
 
 range_val_label = tk.Label(
     range_card,
-    text="312 mi",
+    text="275 mi",
     font=("Helvetica", 18, "bold"),
     fg=TEXT_PRIMARY,
     bg=BG_CARD,
@@ -200,8 +262,8 @@ range_val_label.pack(anchor="w", pady=(6, 0))
 mpg_card = tk.Frame(
     grid_row,
     bg=BG_CARD,
-    padx=16,
-    pady=14,
+    padx=14,
+    pady=12,
     highlightbackground=BORDER_SUBTLE,
     highlightthickness=1,
 )
@@ -224,12 +286,12 @@ mpg_val_label = tk.Label(
 )
 mpg_val_label.pack(anchor="w", pady=(6, 0))
 
-# Card 3: Nearest Gas Station & Price
+# Card 3: Nearest Gas Station, Price & Fill Estimate
 station_card = tk.Frame(
     grid_row,
     bg=BG_CARD_ALT,
-    padx=18,
-    pady=14,
+    padx=16,
+    pady=12,
     highlightbackground=ACCENT_BLUE,
     highlightthickness=1,
 )
@@ -240,7 +302,7 @@ station_header.pack(fill="x")
 
 tk.Label(
     station_header,
-    text="NEAREST STATION • REGULAR",
+    text="GAS STATION • REGULAR",
     font=("Helvetica", 9, "bold"),
     fg=ACCENT_BLUE,
     bg=BG_CARD_ALT,
@@ -249,7 +311,7 @@ tk.Label(
 price_val_label = tk.Label(
     station_header,
     text="$3.69 / gal",
-    font=("Helvetica", 13, "bold"),
+    font=("Helvetica", 12, "bold"),
     fg=TEXT_PRIMARY,
     bg=BG_CARD_ALT,
 )
@@ -258,29 +320,91 @@ price_val_label.pack(side="right")
 station_val_label = tk.Label(
     station_card,
     text="Chevron  •  1.2 mi",
-    font=("Helvetica", 16, "bold"),
+    font=("Helvetica", 15, "bold"),
     fg=TEXT_PRIMARY,
     bg=BG_CARD_ALT,
 )
-station_val_label.pack(anchor="w", pady=(8, 0))
+station_val_label.pack(anchor="w", pady=(6, 2))
+
+station_footer = tk.Frame(station_card, bg=BG_CARD_ALT)
+station_footer.pack(fill="x")
+
+fill_cost_label = tk.Label(
+    station_footer,
+    text="Est. fill: $16.97",
+    font=("Helvetica", 10),
+    fg=TEXT_MUTED,
+    bg=BG_CARD_ALT,
+)
+fill_cost_label.pack(side="left")
+
+
+def cycle_station():
+    fuel_data["station_idx"] = (fuel_data["station_idx"] + 1) % len(fuel_data["stations"])
+    refresh_display()
+
+
+next_station_btn = tk.Button(
+    station_footer,
+    text="NEXT STATION ▸",
+    font=("Helvetica", 8, "bold"),
+    bg=BG_CARD,
+    fg=ACCENT_BLUE,
+    activebackground=BORDER_SUBTLE,
+    activeforeground=TEXT_PRIMARY,
+    relief="flat",
+    padx=8,
+    pady=2,
+    cursor="hand2",
+    command=cycle_station,
+)
+next_station_btn.pack(side="right")
+
+
+def update_alert_banner(pct: int):
+    alert_banner.pack_forget()
+    if pct <= 10:
+        alert_banner.config(bg="#2A1215", highlightbackground=RED_LOW)
+        alert_label.config(
+            text="⚠ CRITICAL FUEL: Tank at 10% or lower — refuel as soon as possible.",
+            bg="#2A1215",
+            fg="#FCA5A5",
+        )
+        alert_banner.pack(fill="x", pady=(0, 8), before=gauge_card)
+    elif pct <= 20:
+        alert_banner.config(bg="#291E0B", highlightbackground=AMBER_WARN)
+        alert_label.config(
+            text="⚡ LOW FUEL WARNING: Tank at or below 20% — consider stopping at a nearby station.",
+            bg="#291E0B",
+            fg="#FDE68A",
+        )
+        alert_banner.pack(fill="x", pady=(0, 8), before=gauge_card)
 
 
 def refresh_display():
-    info = format_fuel_summary(fuel_data)
+    info = compute_fuel_metrics(fuel_data)
     fuel_pct_label.config(text=f"{info['pct']}%", fg=info["color"])
+    gallons_label.config(text=info["gallons_left_text"])
     range_val_label.config(text=info["range_text"])
     mpg_val_label.config(text=info["mpg_text"])
     station_val_label.config(text=info["station_text"])
     price_val_label.config(text=info["price_text"])
+    fill_cost_label.config(text=info["fill_cost_text"])
+    updated_label.config(text=info["updated_text"])
+    update_alert_banner(info["pct"])
     draw_gauge(info["pct"], info["color"])
 
 
 def simulate_sensor_refresh():
-    # Replace this block with real OBD-II / fuel sensor & gas price API calls
-    fuel_data["percent"] = max(5, min(100, fuel_data["percent"] + random.choice([-2, -1, 0, 1])))
-    fuel_data["avg_mpg"] = round(max(11.0, min(22.0, fuel_data["avg_mpg"] + random.uniform(-0.3, 0.3))), 1)
-    fuel_data["station_dist"] = round(max(0.2, fuel_data["station_dist"] + random.uniform(-0.2, 0.2)), 1)
-    fuel_data["station_price"] = round(max(2.20, fuel_data["station_price"] + random.uniform(-0.05, 0.05)), 2)
+    # Replace this block with real OBD-II / fuel sensor & fuel-price API data
+    fuel_data["percent"] = max(5, min(100, fuel_data["percent"] + random.choice([-4, -2, -1, 0, 2])))
+    fuel_data["avg_mpg"] = round(
+        max(11.0, min(22.0, fuel_data["avg_mpg"] + random.uniform(-0.3, 0.3))), 1
+    )
+    for st in fuel_data["stations"]:
+        st["dist"] = round(max(0.2, st["dist"] + random.uniform(-0.2, 0.2)), 1)
+        st["price"] = round(max(2.20, st["price"] + random.uniform(-0.04, 0.04)), 2)
+    fuel_data["last_updated"] = datetime.now().strftime("%I:%M:%S %p")
     refresh_display()
 
 
