@@ -2,7 +2,7 @@ from datetime import datetime
 import random
 import tkinter as tk
 
-VERSION = "v2.1"
+VERSION = "v2.2"
 
 # ==============================================================================
 # WINDOW & THEME CONFIGURATION (800x480 INFOTAINMENT DISPLAY)
@@ -32,7 +32,7 @@ RED_LOW = "#EF4444"
 # ==============================================================================
 app_state = {
     "driver_name": "Driver",
-    "active_screen": "FUEL",  # FUEL | WEATHER
+    "active_screen": "FUEL",  # FUEL | WEATHER | DIAG
     "weather_tab": "OVERVIEW",  # OVERVIEW | ROAD_4WD | SIMULATOR
     "transition_after_id": None,
     "auto_after_id": None,
@@ -151,6 +151,14 @@ weather_data = {
             ],
         },
     ],
+}
+
+diag_data = {
+    "coolant_f": 192,
+    "battery_v": 14.1,
+    "rpm": 780,
+    "dtc_codes": ["No Active Codes"],
+    "last_updated": datetime.now().strftime("%I:%M:%S %p"),
 }
 
 
@@ -274,6 +282,25 @@ def compute_weather_alert(loc: dict) -> tuple[str, str, str] | None:
             f"⚡ FREEZING / TRACTION NOTICE ({loc['name']}): Temp {format_temp(loc['temp_f'], weather_data['use_fahrenheit'])} • Road: {loc['road_status']}",
         )
     return None
+
+
+# ==============================================================================
+# DIAGNOSTICS CALCULATIONS
+# ==============================================================================
+def get_coolant_status(temp_f: int) -> tuple[str, str]:
+    if temp_f >= 225:
+        return RED_LOW, "OVERHEATING"
+    if temp_f >= 208:
+        return AMBER_WARN, "WARM"
+    return GREEN_OK, "NORMAL"
+
+
+def get_battery_status(volts: float) -> tuple[str, str]:
+    if volts < 12.2 or volts > 14.8:
+        return RED_LOW, "OUT OF RANGE"
+    if volts < 13.5:
+        return AMBER_WARN, "LOW CHARGE"
+    return GREEN_OK, "CHARGING OK"
 
 
 # ==============================================================================
@@ -430,8 +457,8 @@ def show_welcome_preview(delay_ms=5000):
 
     tk.Label(
         card,
-        text="🟢 All Systems Normal  •  4WD Ready  •  Opening Fuel & Weather...",
-        font=("Helvetica", 13, "bold"),
+        text="🟢 All Systems Normal  •  4WD Ready  •  Opening Fuel, Weather & Diagnostics...",
+        font=("Helvetica", 12, "bold"),
         fg=GREEN_OK,
         bg=BG_CARD,
         anchor="w",
@@ -462,7 +489,7 @@ def show_welcome_preview(delay_ms=5000):
 
 
 # ==============================================================================
-# UNIFIED MAIN SHELL (FUEL & WEATHER)
+# UNIFIED MAIN SHELL (FUEL, WEATHER & DIAGNOSTICS)
 # ==============================================================================
 def show_main_shell(initial_screen="FUEL"):
     app_state["active_screen"] = initial_screen
@@ -503,7 +530,12 @@ def show_main_shell(initial_screen="FUEL"):
             app_state["auto_after_id"] = None
         render_content()
 
-    for key, label in [("FUEL", "⛽ FUEL & STATIONS"), ("WEATHER", "🌤️ WEATHER & 4WD")]:
+    nav_items = [
+        ("FUEL", "⛽ FUEL"),
+        ("WEATHER", "🌤️ WEATHER"),
+        ("DIAG", "🛠️ DIAGNOSTICS"),
+    ]
+    for key, label in nav_items:
         b = tk.Button(
             btn_row,
             text=label,
@@ -513,14 +545,14 @@ def show_main_shell(initial_screen="FUEL"):
             activebackground=TOYOTA_RED,
             activeforeground=TEXT_PRIMARY,
             relief="flat",
-            padx=12,
+            padx=10,
             pady=5,
             highlightbackground=BORDER_SUBTLE,
             highlightthickness=1,
             cursor="hand2",
             command=lambda k=key: switch_screen(k),
         )
-        b.pack(side="left", padx=(0, 6))
+        b.pack(side="left", padx=(0, 5))
         nav_buttons[key] = b
 
     tk.Button(
@@ -550,8 +582,11 @@ def show_main_shell(initial_screen="FUEL"):
         for w in content_area.winfo_children():
             w.destroy()
 
-        if app_state["active_screen"] == "WEATHER":
+        screen = app_state["active_screen"]
+        if screen == "WEATHER":
             build_weather_view(content_area)
+        elif screen == "DIAG":
+            build_diagnostics_view(content_area)
         else:
             build_fuel_view(content_area)
 
@@ -1169,6 +1204,213 @@ def _build_sim_tab(parent: tk.Frame, loc: dict, redraw_cb):
         cursor="hand2",
         command=apply_vals,
     ).pack(anchor="w", pady=(4, 0))
+
+
+# ==============================================================================
+# VIEW C: ENGINE & SYSTEM DIAGNOSTICS
+# ==============================================================================
+def build_diagnostics_view(parent: tk.Frame):
+    header_row = tk.Frame(parent, bg=BG_MAIN)
+    header_row.pack(fill="x", pady=(0, 6))
+
+    tk.Label(
+        header_row,
+        text="ENGINE & SYSTEM DIAGNOSTICS",
+        font=("Helvetica", 17, "bold"),
+        fg=TEXT_PRIMARY,
+        bg=BG_MAIN,
+    ).pack(side="left")
+
+    right_hdr = tk.Frame(header_row, bg=BG_MAIN)
+    right_hdr.pack(side="right")
+
+    updated_label = tk.Label(right_hdr, text="", font=("Helvetica", 8), fg=TEXT_MUTED, bg=BG_MAIN)
+    updated_label.pack(side="left", padx=(0, 8))
+
+    status_badge = tk.Label(
+        right_hdr,
+        text="● SYSTEM READY",
+        font=("Helvetica", 9, "bold"),
+        fg=GREEN_OK,
+        bg=BG_CARD,
+        padx=10,
+        pady=3,
+        highlightbackground=BORDER_SUBTLE,
+        highlightthickness=1,
+    )
+    status_badge.pack(side="left")
+
+    alert_banner = tk.Frame(
+        parent, bg="#2A1215", padx=12, pady=4, highlightbackground=RED_LOW, highlightthickness=1
+    )
+    alert_label = tk.Label(alert_banner, text="", font=("Helvetica", 9, "bold"), fg="#FCA5A5", bg="#2A1215", anchor="w")
+    alert_label.pack(fill="x")
+
+    top_grid = tk.Frame(parent, bg=BG_MAIN)
+    top_grid.pack(fill="x", pady=(0, 8))
+    for c in range(3):
+        top_grid.columnconfigure(c, weight=1, uniform="diag_cols")
+
+    # Coolant Card
+    coolant_card = tk.Frame(
+        top_grid, bg=BG_CARD, padx=14, pady=10, highlightbackground=BORDER_SUBTLE, highlightthickness=1
+    )
+    coolant_card.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+    tk.Label(coolant_card, text="COOLANT TEMP", font=("Helvetica", 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(anchor="w")
+    coolant_val_label = tk.Label(coolant_card, text="", font=("Helvetica", 18, "bold"), fg=GREEN_OK, bg=BG_CARD)
+    coolant_val_label.pack(anchor="w", pady=(4, 2))
+    coolant_sub_label = tk.Label(coolant_card, text="", font=("Helvetica", 8, "bold"), fg=GREEN_OK, bg=BG_CARD)
+    coolant_sub_label.pack(anchor="w")
+
+    # Battery Card
+    battery_card = tk.Frame(
+        top_grid, bg=BG_CARD, padx=14, pady=10, highlightbackground=BORDER_SUBTLE, highlightthickness=1
+    )
+    battery_card.grid(row=0, column=1, sticky="nsew", padx=5)
+    tk.Label(battery_card, text="BATTERY / ALTERNATOR", font=("Helvetica", 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(anchor="w")
+    battery_val_label = tk.Label(battery_card, text="", font=("Helvetica", 18, "bold"), fg=GREEN_OK, bg=BG_CARD)
+    battery_val_label.pack(anchor="w", pady=(4, 2))
+    battery_sub_label = tk.Label(battery_card, text="", font=("Helvetica", 8, "bold"), fg=GREEN_OK, bg=BG_CARD)
+    battery_sub_label.pack(anchor="w")
+
+    # RPM Card
+    rpm_card = tk.Frame(
+        top_grid, bg=BG_CARD, padx=14, pady=10, highlightbackground=BORDER_SUBTLE, highlightthickness=1
+    )
+    rpm_card.grid(row=0, column=2, sticky="nsew", padx=(5, 0))
+    tk.Label(rpm_card, text="ENGINE SPEED", font=("Helvetica", 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(anchor="w")
+    rpm_val_label = tk.Label(rpm_card, text="", font=("Helvetica", 18, "bold"), fg=TEXT_PRIMARY, bg=BG_CARD)
+    rpm_val_label.pack(anchor="w", pady=(4, 2))
+    rpm_sub_label = tk.Label(rpm_card, text="", font=("Helvetica", 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD)
+    rpm_sub_label.pack(anchor="w")
+
+    # Trouble Codes Card
+    dtc_card = tk.Frame(
+        parent, bg=BG_CARD_ALT, padx=16, pady=10, highlightbackground=ACCENT_BLUE, highlightthickness=1
+    )
+    dtc_card.pack(fill="x", pady=(0, 8))
+
+    dtc_header = tk.Frame(dtc_card, bg=BG_CARD_ALT)
+    dtc_header.pack(fill="x")
+    tk.Label(dtc_header, text="OBD-II TROUBLE CODES (DTC)", font=("Helvetica", 8, "bold"), fg=ACCENT_BLUE, bg=BG_CARD_ALT).pack(
+        side="left"
+    )
+
+    dtc_val_label = tk.Label(
+        dtc_card,
+        text="",
+        font=("Helvetica", 13, "bold"),
+        fg=GREEN_OK,
+        bg=BG_CARD_ALT,
+        anchor="w",
+        justify="left",
+    )
+    dtc_val_label.pack(anchor="w", pady=(4, 0))
+
+    def refresh_diag_ui():
+        if not coolant_val_label.winfo_exists():
+            return
+        coolant = int(diag_data["coolant_f"])
+        volts = float(diag_data["battery_v"])
+        rpm = int(diag_data["rpm"])
+        codes = diag_data["dtc_codes"]
+
+        coolant_color, coolant_state = get_coolant_status(coolant)
+        battery_color, battery_state = get_battery_status(volts)
+        rpm_state = "IDLE" if rpm <= 950 else ("CRUISE" if rpm <= 2400 else "HIGH RPM")
+
+        coolant_val_label.config(text=f"{coolant} °F", fg=coolant_color)
+        coolant_sub_label.config(text=coolant_state, fg=coolant_color)
+
+        battery_val_label.config(text=f"{volts:.1f} V", fg=battery_color)
+        battery_sub_label.config(text=battery_state, fg=battery_color)
+
+        rpm_val_label.config(text=f"{rpm} RPM")
+        rpm_sub_label.config(text=rpm_state)
+
+        has_faults = not (len(codes) == 1 and codes[0] == "No Active Codes")
+        dtc_val_label.config(text="  •  ".join(codes), fg=AMBER_WARN if has_faults else GREEN_OK)
+
+        any_warning = has_faults or coolant >= 208 or volts < 13.5 or volts > 14.8
+        status_badge.config(
+            text="● CHECK ALERT" if any_warning else "● SYSTEM READY",
+            fg=AMBER_WARN if any_warning else GREEN_OK,
+        )
+        updated_label.config(text=f"Scanned {diag_data['last_updated']}")
+
+        alert_banner.pack_forget()
+        if coolant >= 225 or volts < 12.2 or volts > 14.8:
+            alert_banner.config(bg="#2A1215", highlightbackground=RED_LOW)
+            alert_label.config(
+                text="⚠ CRITICAL SENSOR ALERT: Check coolant temperature and charging voltage immediately.",
+                bg="#2A1215",
+                fg="#FCA5A5",
+            )
+            alert_banner.pack(fill="x", pady=(0, 6), before=top_grid)
+        elif coolant >= 208 or volts < 13.5 or has_faults:
+            alert_banner.config(bg="#291E0B", highlightbackground=AMBER_WARN)
+            alert_label.config(
+                text="⚡ DIAGNOSTIC NOTICE: Elevated reading or active trouble code detected.",
+                bg="#291E0B",
+                fg="#FDE68A",
+            )
+            alert_banner.pack(fill="x", pady=(0, 6), before=top_grid)
+
+    def clear_codes():
+        diag_data["dtc_codes"] = ["No Active Codes"]
+        diag_data["last_updated"] = datetime.now().strftime("%I:%M:%S %p")
+        refresh_diag_ui()
+
+    def simulate_diag_refresh():
+        diag_data["coolant_f"] = max(175, min(230, diag_data["coolant_f"] + random.randint(-3, 5)))
+        diag_data["battery_v"] = round(max(11.8, min(15.0, diag_data["battery_v"] + random.uniform(-0.3, 0.3))), 1)
+        diag_data["rpm"] = max(650, min(3400, diag_data["rpm"] + random.choice([-150, -50, 0, 100, 350])))
+        diag_data["dtc_codes"] = random.choice([
+            ["No Active Codes"],
+            ["No Active Codes"],
+            ["P0171 (System Too Lean)"],
+            ["P0300 (Random Misfire)", "P0115 (ECT Sensor)"],
+        ])
+        diag_data["last_updated"] = datetime.now().strftime("%I:%M:%S %p")
+        refresh_diag_ui()
+
+    tk.Button(
+        dtc_header,
+        text="CLEAR CODES",
+        font=("Helvetica", 8, "bold"),
+        bg=BG_CARD,
+        fg=ACCENT_BLUE,
+        activebackground=BORDER_SUBTLE,
+        activeforeground=TEXT_PRIMARY,
+        relief="flat",
+        padx=8,
+        pady=2,
+        cursor="hand2",
+        command=clear_codes,
+    ).pack(side="right")
+
+    footer_row = tk.Frame(parent, bg=BG_MAIN)
+    footer_row.pack(fill="x", side="bottom")
+    clock_lbl = tk.Label(footer_row, font=("Helvetica", 10), fg=TEXT_MUTED, bg=BG_MAIN)
+    clock_lbl.pack(side="left")
+    update_clock(clock_lbl)
+
+    tk.Button(
+        footer_row,
+        text="SCAN SENSORS",
+        font=("Helvetica", 10, "bold"),
+        bg=TOYOTA_RED,
+        fg="#FFFFFF",
+        activebackground=TOYOTA_RED_DARK,
+        activeforeground="#FFFFFF",
+        relief="flat",
+        padx=16,
+        pady=5,
+        cursor="hand2",
+        command=simulate_diag_refresh,
+    ).pack(side="right")
+
+    refresh_diag_ui()
 
 
 # ==============================================================================
