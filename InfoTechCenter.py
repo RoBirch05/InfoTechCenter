@@ -522,8 +522,29 @@ def show_welcome_preview_and_go_fuel(delay_ms=5000):
     dash_clock.pack(anchor="w")
     update_clock(dash_clock, "%I:%M %p  •  %A, %B %d")
 
+<<<<<<< Updated upstream
     # Automatically switch to Fuel screen after delay_ms (5 seconds)
     transition_after_id = root.after(delay_ms, show_fuel_screen)
+=======
+    # Return Button with Red Accent Border
+    back_btn = tk.Button(
+        main_frame,
+        text="🔒 Lock & Switch Profile",
+        font=("Helvetica", 12, "bold"),
+        bg="#262630",
+        fg="#FFFFFF",
+        activebackground="#EB0A1E",
+        activeforeground="white",
+        padx=20,
+        pady=10,
+        relief="flat",
+        highlightbackground="#EB0A1E",
+        highlightthickness=1,
+        cursor="hand2",
+        command=show_welcome,
+    )
+    back_btn.pack(anchor="w")
+>>>>>>> Stashed changes
 
 
 # Function to show the Welcome Screen
